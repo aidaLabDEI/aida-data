@@ -1,3 +1,10 @@
+## [0.4.1] - 2026-12-02
+
+### 🚀 Features
+
+- *(mteb)* Download hosted caches with huggingface_hub
+- *(mteb)* Mark another two datasets as cached
+
 ## [0.4.0] - 2026-11-20
 
 ### 🚀 Features

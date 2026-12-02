@@ -15,6 +15,8 @@ _HOSTED: list[tuple[str, str]] = [
     ("SCIDOCS", "Qwen/Qwen3-Embedding-4B"),
     ("RedditClusteringP2P", "Qwen/Qwen3-Embedding-4B"),
     ("MSMARCO", "Qwen/Qwen3-Embedding-4B"),
+    ("MemBench", "Qwen/Qwen3-Embedding-4B"),
+    ("NQ", "Qwen/Qwen3-Embedding-4B"),
 ]
 
 
