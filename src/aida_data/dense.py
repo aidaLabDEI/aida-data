@@ -1657,10 +1657,11 @@ def _process(
         if test is not None:
             test, query_ids, _ = _take(~((test == 0).all(axis=1)), test, query_ids)
 
-    if deduplicate:
+    if deduplicate and pipeline is not None:
         # Remove duplicate rows that may have been (re)introduced by the pipeline
         # (e.g. PCA collapsing points, or normalization mapping collinear vectors
-        # onto each other), regardless of the return path.
+        # onto each other), regardless of the return path. Without a pipeline
+        # dropping rows cannot create duplicates, so this pass is skipped.
         train, ids, colors = _take(
             _unique_row_indices(train, colors), train, ids, colors
         )
@@ -1695,15 +1696,53 @@ def _take(
 
 def _unique_row_indices(data: np.ndarray, colors: Colors | None = None) -> np.ndarray:
     """Sorted indices of the first occurrence of each distinct row of `data`
-    (of `data` and `colors` together, if `colors` is given)."""
-    # Hashing the columns with pandas is several times faster than
-    # `np.unique(axis=0)`, which sorts the rows lexicographically (28s vs 5s
-    # on census1990). Like `np.unique`, it considers -0.0 equal to 0.0.
-    df = pd.DataFrame(data, copy=False)
+    (of `data` and `colors` together, if `colors` is given).
+
+    Each row is first reduced to a 64-bit hash (a random linear combination
+    of its words, vectorized over row blocks); only the rows whose hash
+    collides with another are compared exactly, with pandas. On wide data
+    this is far faster than `df.duplicated()` over all the columns, which
+    factorizes every column (on 200k x 2560 float32 rows: 2.4s vs 60s). Like
+    `np.unique`, -0.0 and 0.0 are considered equal."""
+    n = data.shape[0]
+    if n == 0:
+        return np.arange(0)
+    data = data.reshape(n, -1)
+    word = {1: np.uint8, 2: np.uint16, 4: np.uint32, 8: np.uint64}.get(data.dtype.itemsize)
+    if word is None or data.dtype.kind not in "fiub":
+        return _unique_row_indices_exact(np.arange(n), data, colors)
+    coef = np.random.default_rng(0).integers(
+        1, 2**63, size=data.shape[1], dtype=np.uint64
+    ) | np.uint64(1)
+    hashes = np.empty(n, dtype=np.uint64)
+    # Blocks of at most ~256MB of uint64 words
+    step = max(1, (1 << 25) // max(1, data.shape[1]))
+    for start in range(0, n, step):
+        block = np.ascontiguousarray(data[start : start + step])
+        if data.dtype.kind == "f":
+            block = block + data.dtype.type(0)  # maps -0.0 to 0.0
+            block[np.isnan(block)] = np.nan  # one NaN bit pattern, as pandas
+        words = block.view(word).astype(np.uint64)
+        words *= coef
+        hashes[start : start + step] = words.sum(axis=1, dtype=np.uint64)
+    candidates = np.flatnonzero(pd.Series(hashes).duplicated(keep=False).to_numpy())
+    keep = np.ones(n, dtype=bool)
+    if len(candidates) > 0:
+        keep[candidates] = False
+        keep[_unique_row_indices_exact(candidates, data, colors)] = True
+    return np.flatnonzero(keep)
+
+
+def _unique_row_indices_exact(
+    rows: np.ndarray, data: np.ndarray, colors: Colors | None
+) -> np.ndarray:
+    """The indices in `rows` (sorted) of the first occurrence of each distinct
+    row of `data[rows]` (and `colors`), compared exactly with pandas."""
+    df = pd.DataFrame(data[rows], copy=False)
     if colors is not None:
         for j in range(colors.values.shape[1]):
-            df[f"color{j}"] = colors.values[:, j]
-    return np.flatnonzero(~df.duplicated().to_numpy())
+            df[f"color{j}"] = colors.values[rows, j]
+    return rows[~df.duplicated().to_numpy()]
 
 
 def _apply_transform(transform: Callable, data: np.ndarray, label: str) -> np.ndarray:
