@@ -1,10 +1,14 @@
+## [0.4.2] - 2026-12-12
+
+### ⚡ Performance
+
+- *(dense)* Hash rows to speed up deduplication
 ## [0.4.1] - 2026-12-02
 
 ### 🚀 Features
 
 - *(mteb)* Download hosted caches with huggingface_hub
 - *(mteb)* Mark another two datasets as cached
-
 ## [0.4.0] - 2026-11-20
 
 ### 🚀 Features
